@@ -57,6 +57,13 @@ jobs:
             squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
           echo "CCACHE_DIR=${{ github.workspace }}/.ccache" >> "$GITHUB_ENV"
 
+      # Feeds MUST be installed before .config is expanded: run first, otherwise
+      # luci-* / luci-i18n-* are unknown symbols and defconfig silently drops them.
+      - name: Update and install feeds
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
       - name: Select target profile
         run: |
           cat > .config <<'CFG'
@@ -71,10 +78,20 @@ jobs:
           echo "--- resolved profile ---"
           grep -E '^CONFIG_TARGET_(zte|DEVICE_zte_zx279133_DEVICE|PROFILE)' .config | head -20
 
-      - name: Update and install feeds
+      - name: Verify profile packages resolved
         run: |
-          ./scripts/feeds update -a
-          ./scripts/feeds install -a
+          # Catches the "feeds missing at defconfig time" class of failure early:
+          # every device package must be visible and enabled in .config.
+          for p in kmod-zte-npu-pon kmod-zte-direct-ge zte-pon-tools ppp-mod-pppoe \
+                   luci-base luci-mod-admin-full luci-theme-bootstrap \
+                   luci-proto-ppp luci-app-firewall luci-app-zte-pon npu-qos; do
+            if grep -q "^CONFIG_PACKAGE_${p}=y" .config; then
+              echo "OK   ${p}"
+            else
+              echo "MISS ${p}"
+              exit 1
+            fi
+          done
 
       - name: Download package sources
         run: |
