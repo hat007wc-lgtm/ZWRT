@@ -93,6 +93,19 @@ jobs:
               exit 1
             fi
           done
+          # Negative assertions: these must NOT be enabled for this profile.
+          for p in luci-theme-design kmod-usb-core kmod-usb-storage kmod-loop \
+                   odhcp6c odhcpd-ipv6only; do
+            if grep -q "^CONFIG_PACKAGE_${p}=y" .config; then
+              echo "UNEXPECTED ${p} is enabled"
+              exit 1
+            else
+              echo "ABSENT ${p}"
+            fi
+          done
+          # luci-proto-ipv6 is force-selected by target Config.in; report only.
+          grep -q '^CONFIG_PACKAGE_luci-proto-ipv6=y' .config \
+            && echo "::warning::luci-proto-ipv6 still enabled via Config.in select" || true
 
       # Toolchain (tools/install + toolchain/install) is the single most expensive
       # phase (~40-60 min on 4 cores). Cache it: on hit it is skipped entirely.
