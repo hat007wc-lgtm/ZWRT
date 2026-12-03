@@ -1,6 +1,6 @@
-name: Build ZWRT F7005MV3 Firmware
+name: Build ZWRT ONU Firmware
 
-# ZXHN F7005MV3 (ZX279133 XG-PON ONU) build:
+# ZX279133 XG-PON ONU build (device selectable: F7005MV3 / SG350H):
 # PPPoE dial + PON optical port + NPU/hardware offload + full kernel driver set,
 # Chinese LuCI on the bootstrap theme, firewall UI and SSH.
 # The device package list is trimmed in target/linux/zte/image/pon-onus.mk.
@@ -8,6 +8,13 @@ name: Build ZWRT F7005MV3 Firmware
 on:
   workflow_dispatch:
     inputs:
+      device:
+        description: 'Target profile'
+        type: choice
+        options:
+          - zte_f7005mv3
+          - star_sg350h
+        default: zte_f7005mv3
       extra_config:
         description: 'Extra .config lines, one per line (optional)'
         required: false
@@ -20,17 +27,18 @@ on:
   push:
     tags:
       - 'f7005mv3-*'
+      - 'sg350h-*'
 
 permissions:
   contents: write
 
 concurrency:
-  group: build-f7005mv3-${{ github.ref }}-${{ inputs.with_lucky || 'base' }}
+  group: build-${{ github.ref }}-${{ inputs.device || 'zte_f7005mv3' }}-${{ inputs.with_lucky || 'base' }}
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Build zte_f7005mv3 sysupgrade image
+    name: Build ${{ inputs.device || 'zte_f7005mv3' }} sysupgrade image
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
@@ -114,12 +122,15 @@ jobs:
 
       - name: Select target profile
         run: |
-          cat > .config <<'CFG'
-          CONFIG_TARGET_zte=y
-          CONFIG_TARGET_zte_zx279133=y
-          CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7005mv3=y
-          CONFIG_CCACHE=y
-          CFG
+          DEV="${{ inputs.device }}"
+          [ -n "$DEV" ] || DEV="zte_f7005mv3"
+          {
+            echo "CONFIG_TARGET_zte=y"
+            echo "CONFIG_TARGET_zte_zx279133=y"
+            echo "CONFIG_TARGET_zte_zx279133_DEVICE_${DEV}=y"
+            echo "CONFIG_CCACHE=y"
+          } > .config
+          echo "DEV=${DEV}" >> "$GITHUB_ENV"
           if [ -n "${{ inputs.extra_config }}" ]; then
             printf '%s\n' "${{ inputs.extra_config }}" >> .config
           fi
@@ -127,7 +138,7 @@ jobs:
             printf 'CONFIG_PACKAGE_lucky=y\nCONFIG_PACKAGE_luci-app-lucky=y\n' >> .config
           fi
           make defconfig
-          echo "--- resolved profile ---"
+          echo "--- resolved profile (DEV=${DEV}) ---"
           grep -E '^CONFIG_TARGET_(zte|DEVICE_zte_zx279133_DEVICE|PROFILE)' .config | head -20
 
       - name: Verify profile packages resolved
@@ -146,16 +157,19 @@ jobs:
               exit 1
             fi
           done
-          # Negative assertions: these must NOT be enabled for this profile.
-          for p in luci-theme-design kmod-usb-core kmod-usb-storage kmod-loop \
-                   odhcp6c odhcpd-ipv6only; do
-            if grep -q "^CONFIG_PACKAGE_${p}=y" .config; then
-              echo "UNEXPECTED ${p} is enabled"
-              exit 1
-            else
-              echo "ABSENT ${p}"
-            fi
-          done
+          # Negative assertions apply to the trimmed F7005MV3 profile only;
+          # SG350H keeps the upstream common package set.
+          if [ "$DEV" = "zte_f7005mv3" ]; then
+            for p in luci-theme-design kmod-usb-core kmod-usb-storage kmod-loop \
+                     odhcp6c odhcpd-ipv6only; do
+              if grep -q "^CONFIG_PACKAGE_${p}=y" .config; then
+                echo "UNEXPECTED ${p} is enabled"
+                exit 1
+              else
+                echo "ABSENT ${p}"
+              fi
+            done
+          fi
           # luci-proto-ipv6 is force-selected by target Config.in; report only.
           grep -q '^CONFIG_PACKAGE_luci-proto-ipv6=y' .config \
             && echo "::warning::luci-proto-ipv6 still enabled via Config.in select" || true
@@ -234,7 +248,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: zte_f7005mv3-firmware
+          name: ${{ env.DEV || 'zte_f7005mv3' }}-firmware
           path: |
             bin/targets/zte/zx279133/*.bin
             bin/targets/zte/zx279133/*.itb
