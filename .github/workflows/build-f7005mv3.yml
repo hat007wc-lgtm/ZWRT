@@ -12,6 +12,11 @@ on:
         description: 'Extra .config lines, one per line (optional)'
         required: false
         default: ''
+      with_lucky:
+        description: 'Include lucky + luci-app-lucky (fetched from gdy666/luci-app-lucky)'
+        type: boolean
+        required: false
+        default: false
   push:
     tags:
       - 'f7005mv3-*'
@@ -64,6 +69,19 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
+      # Optional add-on: lucky (fetch from upstream, ships a prebuilt arm64 binary).
+      # Placed before defconfig so the package is visible when .config is expanded.
+      - name: Add lucky package (optional)
+        if: inputs.with_lucky
+        run: |
+          git clone --depth 1 https://github.com/gdy666/luci-app-lucky /tmp/lucky-src
+          mkdir -p package/lucky
+          cp -r /tmp/lucky-src/lucky /tmp/lucky-src/luci-app-lucky package/lucky/
+          echo "--- added packages ---"
+          ls -1 package/lucky
+          grep -m1 '^PKG_VERSION' package/lucky/lucky/Makefile
+          grep -m1 '^PKG_VERSION' package/lucky/luci-app-lucky/Makefile
+
       - name: Select target profile
         run: |
           cat > .config <<'CFG'
@@ -74,6 +92,9 @@ jobs:
           CFG
           if [ -n "${{ inputs.extra_config }}" ]; then
             printf '%s\n' "${{ inputs.extra_config }}" >> .config
+          fi
+          if [ "${{ inputs.with_lucky }}" = "true" ]; then
+            printf 'CONFIG_PACKAGE_lucky=y\nCONFIG_PACKAGE_luci-app-lucky=y\n' >> .config
           fi
           make defconfig
           echo "--- resolved profile ---"
@@ -108,6 +129,12 @@ jobs:
           # luci-proto-ipv6 is force-selected by target Config.in; report only.
           grep -q '^CONFIG_PACKAGE_luci-proto-ipv6=y' .config \
             && echo "::warning::luci-proto-ipv6 still enabled via Config.in select" || true
+          if [ "${{ inputs.with_lucky }}" = "true" ]; then
+            for p in lucky luci-app-lucky; do
+              grep -q "^CONFIG_PACKAGE_${p}=y" .config && echo "OK   ${p}" \
+                || { echo "MISS ${p}"; exit 1; }
+            done
+          fi
 
       # Toolchain (tools/install + toolchain/install) is the single most expensive
       # phase (~40-60 min on 4 cores). Cache it: on hit it is skipped entirely.
