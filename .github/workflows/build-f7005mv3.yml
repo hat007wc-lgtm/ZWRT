@@ -68,19 +68,49 @@ jobs:
         run: |
           ./scripts/feeds update -a
           ./scripts/feeds install -a
+          # Guard against silent feed failures: a missing feed makes luci-* symbols
+          # unknown at defconfig time, which used to surface only hours later.
+          for f in $(grep -E '^src-' feeds.conf.default | awk '{print $2}'); do
+            cnt=$(ls -1 "package/feeds/$f" 2>/dev/null | wc -l)
+            echo "  - feed '$f': $cnt packages"
+            if [ "${cnt:-0}" -lt 5 ]; then
+              echo "::error::feed '$f' installed $cnt packages (<5); check feed URL/network"
+              exit 1
+            fi
+          done
 
-      # Optional add-on: lucky (fetch from upstream, ships a prebuilt arm64 binary).
-      # Placed before defconfig so the package is visible when .config is expanded.
-      - name: Add lucky package (optional)
+      # Optional add-on: read packages.extra.conf and clone each upstream package dir
+      # into package/<name>. Runs before defconfig so the symbols are visible.
+      - name: Add extra packages from packages.extra.conf
         if: inputs.with_lucky
         run: |
-          git clone --depth 1 https://github.com/gdy666/luci-app-lucky /tmp/lucky-src
-          mkdir -p package/lucky
-          cp -r /tmp/lucky-src/lucky /tmp/lucky-src/luci-app-lucky package/lucky/
-          echo "--- added packages ---"
-          ls -1 package/lucky
-          grep -m1 '^PKG_VERSION' package/lucky/lucky/Makefile
-          grep -m1 '^PKG_VERSION' package/lucky/luci-app-lucky/Makefile
+          set -euo pipefail
+          [ -f packages.extra.conf ] || { echo "::error::packages.extra.conf missing"; exit 1; }
+          while IFS= read -r raw || [ -n "$raw" ]; do
+            line="${raw%%#*}"
+            line=$(printf '%s' "$line" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+            [ -z "$line" ] && continue
+            set -- $line
+            name="$1"; url="${2:-}"; sub="${3:-}"
+            [ -n "$url" ] || { echo "::error::bad line: $line"; exit 1; }
+            ref=""
+            case "$url" in *@*) ref="${url##*@}"; url="${url%@*}" ;; esac
+            echo "[i] $name <- $url ${ref:+($ref)}"
+            rm -rf "/tmp/extpkg/$name"; mkdir -p "/tmp/extpkg/$name"
+            if [ -n "$ref" ]; then
+              git clone --depth 1 --branch "$ref" "$url" "/tmp/extpkg/$name/repo"
+            else
+              git clone --depth 1 "$url" "/tmp/extpkg/$name/repo"
+            fi
+            src="/tmp/extpkg/$name/repo"
+            [ -n "$sub" ] && src="$src/$sub"
+            [ -f "$src/Makefile" ] || { echo "::error::$name: no Makefile in $sub"; exit 1; }
+            rm -rf "package/$name"; cp -a "$src" "package/$name"; rm -rf "package/$name/.git"
+            pkg=$(sed -n 's/^[[:space:]]*PKG_NAME[[:space:]]*[?:]*=[[:space:]]*//p' "package/$name/Makefile" | head -n1 | tr -d '[:space:]')
+            echo "  -> package/$name (PKG_NAME=${pkg:-未声明})"
+          done < packages.extra.conf
+          echo "--- package/ 新增内容 ---"
+          ls -1 package | grep -i -E 'lucky' || true
 
       - name: Select target profile
         run: |
