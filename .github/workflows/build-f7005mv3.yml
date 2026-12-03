@@ -70,6 +70,7 @@ jobs:
           CONFIG_TARGET_zte=y
           CONFIG_TARGET_zte_zx279133=y
           CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7005mv3=y
+          CONFIG_CCACHE=y
           CFG
           if [ -n "${{ inputs.extra_config }}" ]; then
             printf '%s\n' "${{ inputs.extra_config }}" >> .config
@@ -93,9 +94,60 @@ jobs:
             fi
           done
 
+      # Toolchain (tools/install + toolchain/install) is the single most expensive
+      # phase (~40-60 min on 4 cores). Cache it: on hit it is skipped entirely.
+      - name: Compute toolchain cache key
+        id: tkkey
+        run: |
+          TK=$(find tools toolchain -type f \( -name 'Makefile' -o -name '*.mk' \) -print0 \
+               | sort -z | xargs -0 cat | md5sum | cut -c1-16)
+          echo "key=toolchain-zte-zx279133-${TK}" >> "$GITHUB_OUTPUT"
+          echo "toolchain key: toolchain-zte-zx279133-${TK}"
+
+      - name: Restore toolchain cache
+        id: tkrestore
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            staging_dir/host
+            staging_dir/toolchain-*
+          key: ${{ steps.tkkey.outputs.key }}
+
+      - name: Build toolchain (skipped on cache hit)
+        if: steps.tkrestore.outputs.cache-hit != 'true'
+        run: |
+          make -j"$(nproc)" tools/install || make -j1 V=s tools/install
+          make -j"$(nproc)" toolchain/install || make -j1 V=s toolchain/install
+
+      - name: Save toolchain cache
+        if: steps.tkrestore.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            staging_dir/host
+            staging_dir/toolchain-*
+          key: ${{ steps.tkkey.outputs.key }}
+
+      - name: Restore download cache
+        uses: actions/cache@v4
+        with:
+          path: dl
+          key: dl-zte-f7005mv3-${{ hashFiles('.config') }}
+          restore-keys: dl-zte-f7005mv3-
+
       - name: Download package sources
         run: |
           make -j"$(nproc)" download || make -j1 download
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-zte-f7005mv3-${{ hashFiles('.config') }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-zte-f7005mv3-${{ hashFiles('.config') }}-
+            ccache-zte-f7005mv3-
 
       - name: Build firmware
         run: |
