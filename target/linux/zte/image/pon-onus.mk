@@ -104,6 +104,18 @@ define Device/zte_f7005mv3
   DEVICE_MODEL := ZXHN F7005MV3
   DEVICE_DTS := zx279133-zte-f7005mv3
   KERNEL_SIZE := 16384k
+  # ONU profile: PPPoE dial + PON optical port + NPU/hardware offload + full
+  # kernel driver set, Chinese LuCI on bootstrap theme, firewall UI and SSH.
+  # Only USB (no USB port on this board), extra CLI tools, the design theme and
+  # the IPv6 client/RA daemons are dropped, and only for this device.
+  DEVICE_PACKAGES := $(filter-out \
+	kmod-usb-core kmod-usb-storage kmod-usb-storage-uas kmod-loop \
+	kmod-usb-ledtrig-usbport \
+	mdio-tools i2c-tools ip-bridge \
+	luci-theme-design \
+	odhcp6c odhcpd-ipv6only, \
+	$(ZTE_ONU_COMMON_PACKAGES)) \
+	luci-i18n-base-zh-cn luci-i18n-firewall-zh-cn
   SUPPORTED_DEVICES += zte,f7005mv3 zte,zxhn-f7005mv3
 endef
 TARGET_DEVICES += zte_f7005mv3
