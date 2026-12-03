@@ -25,7 +25,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: build-f7005mv3-${{ github.ref }}
+  group: build-f7005mv3-${{ github.ref }}-${{ inputs.with_lucky || 'base' }}
   cancel-in-progress: false
 
 jobs:
