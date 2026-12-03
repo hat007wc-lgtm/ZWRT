@@ -106,8 +106,8 @@ define Device/zte_f7005mv3
   KERNEL_SIZE := 16384k
   # ONU profile: PON optical port + PPPoE dial + NAT1 (fullcone, provided by
   # firewall4 deps) + NPU hardware offload + LuCI (bootstrap only) + sysupgrade
-  # + SSH. Dropped for this board: design theme, USB, IPv6 client/RA, SQM/QoS,
-  # TUN offload, cpufreq, autocore, diagnostic tools and SFTP.
+  # + SSH/SFTP + Chinese defaults. Dropped for this board: design theme, USB,
+  # IPv6 client/RA, SQM/QoS, TUN offload, cpufreq, autocore and diagnostic tools.
   # (shell-sync comes from an external DIY feed and is not available here.)
   DEVICE_PACKAGES := $(filter-out \
 	luci-theme-design \
@@ -116,9 +116,9 @@ define Device/zte_f7005mv3
 	odhcp6c odhcpd-ipv6only luci-proto-ipv6 \
 	npu-qos sqm-npu-policy luci-app-zte-sqm luci-i18n-zte-sqm-zh-cn \
 	kmod-npu-tun autocore cpufreq luci-app-cpufreq luci-i18n-cpufreq-zh-cn \
-	ethtool iperf3 mdio-tools i2c-tools ip-bridge \
-	openssh-sftp-server, \
+	ethtool iperf3 mdio-tools i2c-tools ip-bridge, \
 	$(ZTE_ONU_COMMON_PACKAGES)) \
+	default-settings-chn \
 	luci-app-package-manager luci-i18n-package-manager-zh-cn \
 	luci-i18n-base-zh-cn luci-i18n-firewall-zh-cn
   SUPPORTED_DEVICES += zte,f7005mv3 zte,zxhn-f7005mv3
