@@ -83,9 +83,11 @@ jobs:
         run: |
           # Catches the "feeds missing at defconfig time" class of failure early:
           # every device package must be visible and enabled in .config.
-          for p in kmod-zte-npu-pon kmod-zte-direct-ge zte-pon-tools ppp-mod-pppoe \
-                   luci-base luci-mod-admin-full luci-theme-bootstrap \
-                   luci-proto-ppp luci-app-firewall luci-app-zte-pon npu-qos; do
+          for p in kmod-zte-npu-pon kmod-zte-direct-ge zte-pon-tools ppp ppp-mod-pppoe \
+                   luci-proto-ppp luci-base luci-mod-admin-full \
+                   luci-theme-bootstrap luci-app-firewall luci-app-zte-pon \
+                   luci-app-package-manager mtd ubi-utils nand-utils dropbear \
+                   kmod-nft-fullcone; do
             if grep -q "^CONFIG_PACKAGE_${p}=y" .config; then
               echo "OK   ${p}"
             else
