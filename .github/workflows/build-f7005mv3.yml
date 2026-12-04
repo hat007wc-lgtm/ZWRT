@@ -19,6 +19,13 @@ on:
         description: 'Extra .config lines, one per line (optional)'
         required: false
         default: ''
+      variant:
+        description: 'Package variant for the trimmed profile'
+        type: choice
+        options:
+          - full44
+          - slim30
+        default: full44
       with_lucky:
         description: 'Include lucky + luci-app-lucky (fetched from gdy666/luci-app-lucky)'
         type: boolean
@@ -119,6 +126,44 @@ jobs:
           done < packages.extra.conf
           echo "--- package/ 新增内容 ---"
           ls -1 package | grep -i -E 'lucky' || true
+
+      # Package variant: slim30 drops 14 extras at build time so the same repo
+      # can produce both the 44-package and the 30-package image.
+      - name: Apply package variant
+        run: |
+          VAR="${{ inputs.variant }}"
+          [ -n "$VAR" ] || VAR="full44"
+          echo "VARIANT=${VAR}" >> "$GITHUB_ENV"
+          echo "variant=${VAR}"
+          [ "$VAR" = "slim30" ] || { echo "keep full44 package set"; exit 0; }
+          python3 - <<'PYEOF'
+          import re
+          p = "target/linux/zte/image/pon-onus.mk"
+          s = open(p).read()
+          m = re.search(r"^define Device/zte_f7005mv3\n(.*?)^endef\n", s, re.S | re.M)
+          assert m, "f7005 block not found"
+          blk = m.group(0)
+          i_dp = blk.index("DEVICE_PACKAGES :=")
+          i_sup = blk.rindex("\n", 0, blk.index("SUPPORTED_DEVICES")) + 1
+          head, body, tail = blk[:i_dp], blk[i_dp:i_sup], blk[i_sup:]
+          drop_common = ("npu-qos sqm-npu-policy luci-app-zte-sqm "
+                         "luci-i18n-zte-sqm-zh-cn ip-bridge mdio-tools i2c-tools")
+          body = body.replace("odhcp6c odhcpd-ipv6only luci-proto-ipv6,",
+                              "odhcp6c odhcpd-ipv6only luci-proto-ipv6 " + drop_common + ",")
+          for tok in ("autocore", "cpufreq", "luci-app-cpufreq",
+                      "luci-i18n-cpufreq-zh-cn", "ethtool", "iperf3", "kmod-npu-tun"):
+              body = re.sub(r"(?<![\w-])" + re.escape(tok) + r"(?![\w-])", "", body)
+          keep = []
+          for line in body.split("\n"):
+              if line.strip() == "\\":
+                  continue
+              keep.append(line.rstrip())
+          body = re.sub(r"[ \t]{2,}", " ", "\n".join(keep))
+          open(p, "w").write(s.replace(blk, head + body + tail))
+          print("--- slim30 DEVICE_PACKAGES block ---")
+          print(re.search(r"^define Device/zte_f7005mv3\n.*?^endef\n",
+                          open(p).read(), re.S | re.M).group(0))
+          PYEOF
 
       - name: Select target profile
         run: |
@@ -248,7 +293,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.DEV || 'zte_f7005mv3' }}-firmware
+          name: ${{ env.DEV || 'zte_f7005mv3' }}-${{ env.VARIANT || 'full44' }}-firmware
           path: |
             bin/targets/zte/zx279133/*.bin
             bin/targets/zte/zx279133/*.itb
