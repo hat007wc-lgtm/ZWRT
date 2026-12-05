@@ -24,7 +24,7 @@ on:
         type: choice
         options:
           - full44
-          - slim37
+          - slim38
         default: full44
       with_lucky:
         description: 'Include lucky + luci-app-lucky (fetched from gdy666/luci-app-lucky)'
@@ -129,16 +129,17 @@ jobs:
 
       # Package variants (applied to the CI workspace only, repo stays at 44):
       #   full44 = reference top-level set, 44 packages
-      #   slim37 = full44 minus autocore/ethtool/iperf3/mdio-tools/i2c-tools/ip-bridge/kmod-npu-tun
+      #   slim38 = full44 minus ethtool/iperf3/mdio-tools/i2c-tools/ip-bridge/kmod-npu-tun
+      #            (autocore is kept: it provides the CPU load view, not cpufreq)
       - name: Apply package variant
         run: |
           VAR="${{ inputs.variant }}"
           [ -n "$VAR" ] || VAR="full44"
           case "$VAR" in
-            slim37)
-              PKGS=37
+            slim38)
+              PKGS=38
               DROP_COMMON="mdio-tools i2c-tools ip-bridge"
-              DROP_ADD="autocore ethtool iperf3 kmod-npu-tun" ;;
+              DROP_ADD="ethtool iperf3 kmod-npu-tun" ;;
             *)
               PKGS=44; DROP_COMMON=""; DROP_ADD="" ;;
           esac
