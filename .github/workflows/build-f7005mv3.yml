@@ -24,6 +24,7 @@ on:
         type: choice
         options:
           - full44
+          - slim37
           - slim30
         default: full44
       with_lucky:
@@ -127,17 +128,38 @@ jobs:
           echo "--- package/ 新增内容 ---"
           ls -1 package | grep -i -E 'lucky' || true
 
-      # Package variant: slim30 drops 14 extras at build time so the same repo
-      # can produce both the 44-package and the 30-package image.
+      # Package variants (applied to the CI workspace only, repo stays at 44):
+      #   full44 = reference top-level set, 44 packages
+      #   slim37 = full44 minus autocore/ethtool/iperf3/mdio-tools/i2c-tools/ip-bridge/kmod-npu-tun
+      #   slim30 = slim37 minus SQM/QoS and cpufreq related packages
       - name: Apply package variant
         run: |
           VAR="${{ inputs.variant }}"
           [ -n "$VAR" ] || VAR="full44"
-          echo "VARIANT=${VAR}" >> "$GITHUB_ENV"
-          echo "variant=${VAR}"
-          [ "$VAR" = "slim30" ] || { echo "keep full44 package set"; exit 0; }
+          case "$VAR" in
+            slim37)
+              PKGS=37
+              DROP_COMMON="mdio-tools i2c-tools ip-bridge"
+              DROP_ADD="autocore ethtool iperf3 kmod-npu-tun" ;;
+            slim30)
+              PKGS=30
+              DROP_COMMON="mdio-tools i2c-tools ip-bridge npu-qos sqm-npu-policy luci-app-zte-sqm luci-i18n-zte-sqm-zh-cn"
+              DROP_ADD="autocore ethtool iperf3 kmod-npu-tun cpufreq luci-app-cpufreq luci-i18n-cpufreq-zh-cn" ;;
+            *)
+              PKGS=44; DROP_COMMON=""; DROP_ADD="" ;;
+          esac
+          {
+            echo "VARIANT=${VAR}"
+            echo "PKGS=${PKGS}"
+            echo "SLIM_COMMON=${DROP_COMMON}"
+            echo "SLIM_ADD=${DROP_ADD}"
+          } >> "$GITHUB_ENV"
+          echo "variant=${VAR} expected_packages=${PKGS}"
+          [ -n "$DROP_COMMON$DROP_ADD" ] || { echo "keep full44 package set"; exit 0; }
           python3 - <<'PYEOF'
-          import re
+          import os, re
+          drop_common = os.environ.get("SLIM_COMMON", "").split()
+          drop_add = os.environ.get("SLIM_ADD", "").split()
           p = "target/linux/zte/image/pon-onus.mk"
           s = open(p).read()
           m = re.search(r"^define Device/zte_f7005mv3\n(.*?)^endef\n", s, re.S | re.M)
@@ -146,23 +168,17 @@ jobs:
           i_dp = blk.index("DEVICE_PACKAGES :=")
           i_sup = blk.rindex("\n", 0, blk.index("SUPPORTED_DEVICES")) + 1
           head, body, tail = blk[:i_dp], blk[i_dp:i_sup], blk[i_sup:]
-          drop_common = ("npu-qos sqm-npu-policy luci-app-zte-sqm "
-                         "luci-i18n-zte-sqm-zh-cn ip-bridge mdio-tools i2c-tools")
-          body = body.replace("odhcp6c odhcpd-ipv6only luci-proto-ipv6,",
-                              "odhcp6c odhcpd-ipv6only luci-proto-ipv6 " + drop_common + ",")
-          for tok in ("autocore", "cpufreq", "luci-app-cpufreq",
-                      "luci-i18n-cpufreq-zh-cn", "ethtool", "iperf3", "kmod-npu-tun"):
+          if drop_common:
+              body = body.replace(
+                  "odhcp6c odhcpd-ipv6only luci-proto-ipv6,",
+                  "odhcp6c odhcpd-ipv6only luci-proto-ipv6 " + " ".join(drop_common) + ",")
+          for tok in drop_add:
               body = re.sub(r"(?<![\w-])" + re.escape(tok) + r"(?![\w-])", "", body)
-          keep = []
-          for line in body.split("\n"):
-              if line.strip() == "\\":
-                  continue
-              keep.append(line.rstrip())
+          keep = [l.rstrip() for l in body.split("\n") if l.strip() != "\\"]
           body = re.sub(r"[ \t]{2,}", " ", "\n".join(keep))
           open(p, "w").write(s.replace(blk, head + body + tail))
-          print("--- slim30 DEVICE_PACKAGES block ---")
-          print(re.search(r"^define Device/zte_f7005mv3\n.*?^endef\n",
-                          open(p).read(), re.S | re.M).group(0))
+          print("--- variant DEVICE_PACKAGES block ---")
+          print(re.search(r"^define Device/zte_f7005mv3\n.*?^endef\n", open(p).read(), re.S | re.M).group(0))
           PYEOF
 
       - name: Select target profile
@@ -215,6 +231,13 @@ jobs:
               fi
             done
           fi
+          for p in $SLIM_COMMON $SLIM_ADD; do
+            if grep -q "^CONFIG_PACKAGE_${p}=y" .config; then
+              echo "UNEXPECTED ${p} enabled for variant"
+              exit 1
+            fi
+            echo "ABSENT ${p}"
+          done
           # luci-proto-ipv6 is force-selected by target Config.in; report only.
           grep -q '^CONFIG_PACKAGE_luci-proto-ipv6=y' .config \
             && echo "::warning::luci-proto-ipv6 still enabled via Config.in select" || true
@@ -293,7 +316,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.DEV || 'zte_f7005mv3' }}-${{ env.VARIANT || 'full44' }}-firmware
+          name: ${{ env.DEV || 'zte_f7005mv3' }}-${{ env.PKGS || '44' }}pkgs-firmware
           path: |
             bin/targets/zte/zx279133/*.bin
             bin/targets/zte/zx279133/*.itb
