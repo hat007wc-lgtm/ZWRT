@@ -40,7 +40,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: build-${{ github.ref }}-${{ inputs.device || 'zte_f7005mv3' }}-${{ inputs.with_lucky || 'base' }}
+  group: build-${{ github.ref }}-${{ inputs.device || 'zte_f7005mv3' }}-${{ inputs.variant || 'full44' }}-${{ inputs.with_lucky || 'base' }}
   cancel-in-progress: false
 
 jobs:
