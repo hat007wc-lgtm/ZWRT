@@ -1,4 +1,4 @@
-name: Build ZWRT ONU Firmware
+name: "编译固件 · F7005MV3/SG350H（44/37 包）"
 
 # ZX279133 XG-PON ONU build (device selectable: F7005MV3 / SG350H):
 # PPPoE dial + PON optical port + NPU/hardware offload + full kernel driver set,

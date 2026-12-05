@@ -1,4 +1,4 @@
-name: ZWRT Patch & Board Gate
+name: "上游门禁 · 补丁与全机型 defconfig 检查（勿改）"
 
 on:
   push:
