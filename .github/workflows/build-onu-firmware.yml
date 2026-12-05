@@ -148,7 +148,9 @@ jobs:
             echo "SLIM_COMMON=${DROP_COMMON}"
             echo "SLIM_ADD=${DROP_ADD}"
           } >> "$GITHUB_ENV"
-          echo "variant=${VAR} expected_packages=${PKGS}"
+          # GITHUB_ENV only applies to later steps, so export for the python below.
+          export SLIM_COMMON="$DROP_COMMON" SLIM_ADD="$DROP_ADD"
+          echo "variant=${VAR} expected_packages=${PKGS} drop_common=[${DROP_COMMON}] drop_add=[${DROP_ADD}]"
           [ -n "$DROP_COMMON$DROP_ADD" ] || { echo "keep full44 package set"; exit 0; }
           python3 - <<'PYEOF'
           import os, re
